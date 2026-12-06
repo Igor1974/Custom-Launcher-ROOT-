@@ -53,47 +53,72 @@ CHANGELOG_TEXT="Список изменений v${VERSION_NAME} (Build ${VERSIO
 ⚡ Стабильность и плавность
 * Устранены редкие сбои при обновлении списка приложений и перерисовке главного экрана - интерфейс стал работать еще стабильнее и бережнее к памяти ТВ."
 
-# 4. Поиск APK для разных архитектур
-APK_ARM=$(find app/build/outputs/apk/release -name "*armeabi-v7a-release.apk" | head -n 1)
-APK_ARM64=$(find app/build/outputs/apk/release -name "*arm64-v8a-release.apk" | head -n 1)
-APK_UNIVERSAL=$(find app/build/outputs/apk/release -name "*universal-release.apk" | head -n 1)
+# 4. Поиск APK для разных архитектур (armeabi-v7a, arm64-v8a, universal)
+APK_ARM=$(find app/build/outputs/apk/release -maxdepth 1 -name "*armeabi-v7a-release.apk" | head -n 1)
+APK_ARM64=$(find app/build/outputs/apk/release -maxdepth 1 -name "*arm64-v8a-release.apk" | head -n 1)
+APK_UNIVERSAL=$(find app/build/outputs/apk/release -maxdepth 1 -name "*universal-release.apk" | head -n 1)
 
 if [ -z "$APK_UNIVERSAL" ]; then
-    APK_UNIVERSAL=$(find app -name "*release*.apk" -printf '%T@ %p\n' | sort -n | tail -1 | cut -f2- -d" ")
+    APK_UNIVERSAL=$(find app/build/outputs/apk/release -maxdepth 1 -name "app-release.apk" | head -n 1)
 fi
 
 if [ -z "$APK_ARM" ] && [ -z "$APK_ARM64" ] && [ -z "$APK_UNIVERSAL" ]; then
-    echo -e "${RED}Ошибка: APK не найдены! Сначала выполните: ./gradlew assembleRelease${NC}"
+    echo -e "${RED}Ошибка: APK не найдены! Сначала выполните: ./gradlew :app:assembleRelease${NC}"
     exit 1
 fi
 
 echo -e "Найдены файлы:"
-[ -f "$APK_ARM" ] && echo -e "- ARM (32bit): ${GREEN}$(basename "$APK_ARM")${NC}"
-[ -f "$APK_ARM64" ] && echo -e "- ARM64 (64bit): ${GREEN}$(basename "$APK_ARM64")${NC}"
-[ -f "$APK_UNIVERSAL" ] && echo -e "- Universal: ${GREEN}$(basename "$APK_UNIVERSAL")${NC}"
+[ -f "$APK_ARM" ] && echo -e "- ARM (32bit / armeabi-v7a): ${GREEN}$(basename "$APK_ARM") ($(du -h "$APK_ARM" | cut -f1))${NC}"
+[ -f "$APK_ARM64" ] && echo -e "- ARM64 (64bit / arm64-v8a): ${GREEN}$(basename "$APK_ARM64") ($(du -h "$APK_ARM64" | cut -f1))${NC}"
+[ -f "$APK_UNIVERSAL" ] && echo -e "- Universal: ${GREEN}$(basename "$APK_UNIVERSAL") ($(du -h "$APK_UNIVERSAL" | cut -f1))${NC}"
 
-# 5. Обновление update.json
+# 5. Обновление update.json (universal в link/url + раздельные ABI ссылки в links)
 UPDATE_JSON="update.json"
 if [ ! -f "$UPDATE_JSON" ]; then
     echo '{"versionCode": 0, "versionName": "0", "link": "", "changelog": ""}' > "$UPDATE_JSON"
 fi
 
-DOWNLOAD_URL="https://github.com/Igor1974/Custom-Launcher-ROOT-/releases/download/v$VERSION_NAME"
+BASE_URL="https://github.com/Igor1974/Custom-Launcher-ROOT-/releases/download/v$VERSION_NAME"
+DOWNLOAD_URL=""
+ARM_URL=""
+ARM64_URL=""
+UNIVERSAL_URL=""
+
 if [ -n "$APK_UNIVERSAL" ]; then
-    APK_UNIVERSAL_FILENAME=$(basename "$APK_UNIVERSAL")
-    DOWNLOAD_URL="$DOWNLOAD_URL/$APK_UNIVERSAL_FILENAME"
+    UNIVERSAL_URL="$BASE_URL/$(basename "$APK_UNIVERSAL")"
+    DOWNLOAD_URL="$UNIVERSAL_URL"
+fi
+if [ -n "$APK_ARM" ]; then
+    ARM_URL="$BASE_URL/$(basename "$APK_ARM")"
+    [ -z "$DOWNLOAD_URL" ] && DOWNLOAD_URL="$ARM_URL"
+fi
+if [ -n "$APK_ARM64" ]; then
+    ARM64_URL="$BASE_URL/$(basename "$APK_ARM64")"
+    [ -z "$DOWNLOAD_URL" ] && DOWNLOAD_URL="$ARM64_URL"
 fi
 
-echo -e "${BLUE}Обновляю $UPDATE_JSON (ссылка на Universal)...${NC}"
+echo -e "${BLUE}Обновляю $UPDATE_JSON (universal + per-ABI links)...${NC}"
 export CHANGELOG_ENV="$CHANGELOG_TEXT"
+export DOWNLOAD_URL_ENV="$DOWNLOAD_URL"
+export ARM_URL_ENV="$ARM_URL"
+export ARM64_URL_ENV="$ARM64_URL"
+export UNIVERSAL_URL_ENV="$UNIVERSAL_URL"
 python3 -c "
 import json, os
 with open('$UPDATE_JSON', 'r') as f:
     data = json.load(f)
 data['versionCode'] = $VERSION_CODE
 data['versionName'] = '$VERSION_NAME'
-data['url'] = '$DOWNLOAD_URL'
-data['link'] = '$DOWNLOAD_URL'
+data['url'] = os.environ.get('DOWNLOAD_URL_ENV', '')
+data['link'] = os.environ.get('DOWNLOAD_URL_ENV', '')
+links = {}
+if os.environ.get('ARM64_URL_ENV'):
+    links['arm64-v8a'] = os.environ['ARM64_URL_ENV']
+if os.environ.get('ARM_URL_ENV'):
+    links['armeabi-v7a'] = os.environ['ARM_URL_ENV']
+if os.environ.get('UNIVERSAL_URL_ENV'):
+    links['universal'] = os.environ['UNIVERSAL_URL_ENV']
+data['links'] = links
 data['changelog'] = os.environ.get('CHANGELOG_ENV', '')
 with open('$UPDATE_JSON', 'w') as f:
     json.dump(data, f, indent=4, ensure_ascii=False)
