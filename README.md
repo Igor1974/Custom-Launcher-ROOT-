@@ -29,6 +29,10 @@
 ## 📸 Скриншоты
 
 <p align="center">
+  <img src="screenshots/cinema_hub_2027.png" width="90%" alt="DeepNight Cinema Hub 2027" />
+</p>
+
+<p align="center">
   <img src="screenshots/Screenshot_20260630_190040.png" width="90%" alt="Главный экран DeepNight Ultimate" />
 </p>
 
